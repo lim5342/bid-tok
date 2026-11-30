@@ -1049,6 +1049,19 @@
                     💡 채널별 쿠폰 코드로 <strong>가입자 수 · 결제(전환) 수 · 전환율</strong>을 추적합니다. 기간을 바꿔 오늘/이번주/이번달 유입을 비교하세요. (선착순 100명 한정 캠페인)
                 </div>
 
+                <!-- 쿠폰 복구 (중개사/법원 사정 취소 시 번호 잠금 해제) -->
+                <div style="background:#fff7ed;border:1px solid #fed7aa;border-radius:10px;padding:1rem 1.1rem;margin-bottom:1.2rem;">
+                    <div style="font-weight:800;color:#b45309;margin-bottom:0.3rem;"><i class="fas fa-ticket-alt"></i> 쿠폰 복구</div>
+                    <div style="font-size:0.82rem;color:#92400e;line-height:1.6;margin-bottom:0.7rem;">
+                        손님이 쿠폰으로 결제했는데 <b>중개사·법원 사정으로 취소</b>되어 쿠폰이 사라진 경우, 아래에 손님 전화번호를 넣고 복구하세요. (손님 잘못이 아닐 때만 복구)
+                    </div>
+                    <div style="display:flex;gap:0.5rem;flex-wrap:wrap;align-items:center;">
+                        <input type="text" id="couponRestorePhone" placeholder="손님 전화번호 (예: 010-1234-5678)" style="flex:1;min-width:200px;padding:0.6rem 0.8rem;border:1.5px solid #e2e8f0;border-radius:8px;font-size:0.9rem;">
+                        <button onclick="restoreCoupon()" style="padding:0.6rem 1.3rem;background:#f59e0b;color:#fff;border:none;border-radius:8px;font-weight:700;font-size:0.9rem;cursor:pointer;white-space:nowrap;">쿠폰 복구</button>
+                    </div>
+                    <div id="couponRestoreMsg" style="margin-top:0.5rem;font-size:0.85rem;min-height:1.2rem;"></div>
+                </div>
+
                 <!-- 기간 필터 -->
                 <div class="toolbar" style="gap:6px;flex-wrap:wrap;align-items:center;">
                     <button class="ftab active" data-range="today"  onclick="setChannelRange('today',this)">오늘</button>
@@ -2339,6 +2352,33 @@ async function loadAudit() {
             logs.map(l => `<tr><td style="padding:0.5rem 0.8rem;font-size:0.8rem;color:#666;">${(l.at || '').replace('T', ' ').slice(0, 16)}</td><td style="text-align:center;">${l.adminId || '-'}${l.level === 'master' ? ' <span style="color:#7c3aed;font-size:0.7rem;">(마스터)</span>' : ''}</td><td style="text-align:center;font-weight:600;">${label[l.action] || l.action}</td><td style="text-align:center;font-size:0.82rem;color:#888;">${l.collection ? l.collection + '/' : ''}${l.targetId || l.detail || ''}</td></tr>`).join('') + '</tbody></table>';
     } catch (e) { wrap.innerHTML = '<div style="padding:1rem;color:#ef4444;">오류: ' + e.message + '</div>'; }
 }
+
+// ═══════════════════════════════════════════════════════
+// 쿠폰 복구 (중개사/법원 사정 취소 시 번호 잠금 해제)
+// ═══════════════════════════════════════════════════════
+async function restoreCoupon() {
+    const input = document.getElementById('couponRestorePhone');
+    const msgEl = document.getElementById('couponRestoreMsg');
+    const phone = (input && input.value || '').trim();
+    if (!phone) { msgEl.style.color = '#dc2626'; msgEl.textContent = '손님 전화번호를 입력하세요.'; return; }
+    if (!confirm('이 번호의 쿠폰을 복구(잠금 해제)하시겠습니까?\n\n' + phone + '\n\n※ 중개사·법원 사정으로 취소된 경우에만 복구하세요.')) return;
+    msgEl.style.color = '#888'; msgEl.textContent = '처리 중...';
+    try {
+        const r = await _authPost('/coupon-restore', { session: _session(), phone });
+        if (r && r.success) {
+            msgEl.style.color = '#16a34a';
+            msgEl.textContent = '✅ 복구 완료! ' + (r.channel ? '(' + r.channel + ' 쿠폰) ' : '') + '이제 이 번호로 다시 쿠폰을 사용할 수 있습니다.';
+            if (input) input.value = '';
+        } else {
+            msgEl.style.color = '#dc2626';
+            msgEl.textContent = '❌ ' + ((r && r.message) || '복구에 실패했습니다.');
+        }
+    } catch (e) {
+        msgEl.style.color = '#dc2626';
+        msgEl.textContent = '오류가 발생했습니다. 잠시 후 다시 시도해주세요.';
+    }
+}
+window.restoreCoupon = restoreCoupon;
 
 // ═══════════════════════════════════════════════════════
 // 사이드바 (모바일)
