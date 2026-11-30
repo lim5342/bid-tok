@@ -646,6 +646,36 @@ export default {
         return json({ success: true, final, free: info.type === 'free', channel: info.channel }, 200, cors);
       }
 
+      // ── 쿠폰 복구 (관리자 전용) — 중개사/법원 사정 취소 시 번호 잠금 해제 ──
+      if (path === '/coupon-restore') {
+        const sess = await verifySession(env, body.session);
+        if (!sess || sess.role !== 'admin') return json({ success: false, message: '관리자 권한이 필요합니다.' }, 403, cors);
+        const ph = normPhone(body.phone);
+        if (!ph) return json({ success: false, message: '휴대폰 번호를 입력해주세요.' }, 200, cors);
+
+        const red = await fsGetDoc(token, 'couponRedemptions', ph);
+        let restoredCode = red ? (red.code || '') : '';
+        let restoredChannel = red ? (red.channel || '') : '';
+        // 1) 번호 사용기록 삭제 → 잠금 해제
+        if (red) await fsDelete(token, 'couponRedemptions', ph);
+        // 2) 해당 번호 계정의 coupon_used 플래그 해제 (쿠폰 보유 상태는 유지)
+        let userRestored = false;
+        const users = await fsQueryByField(token, 'users', 'phone', ph);
+        for (const u of users) {
+          if (u && u.id) {
+            await fsPatch(token, 'users', u.id, { coupon_used: false, coupon_used_at: null, coupon_restored_at: new Date().toISOString() });
+            userRestored = true;
+            if (!restoredCode) restoredCode = u.coupon_code || '';
+            if (!restoredChannel) restoredChannel = u.coupon_channel || '';
+          }
+        }
+        if (!red && !userRestored) {
+          return json({ success: false, message: '해당 번호의 쿠폰 사용 기록이 없습니다. (이미 복구됐거나 쿠폰을 쓴 적 없는 번호)' }, 200, cors);
+        }
+        await writeAudit(token, { action: 'coupon-restore', by: (sess.userId || sess.uid || 'admin'), target: ph, detail: '쿠폰 복구(번호 잠금 해제) ' + (restoredChannel || '') + ' ' + (restoredCode || '') });
+        return json({ success: true, phone: ph, code: restoredCode, channel: restoredChannel, message: '쿠폰이 복구되었습니다. 이 번호로 다시 쿠폰을 사용할 수 있습니다.' }, 200, cors);
+      }
+
       // ── 비밀번호 변경 ──────────────────────────────────
       if (path === '/change-password') {
         const { userId, currentPassword, newPassword } = body;
